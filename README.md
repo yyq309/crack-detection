@@ -31,6 +31,12 @@ python scripts/predict_binary.py path/to/photo.jpg
 python scripts/detect_and_grade.py --classifier models/classifier_stone_joints_experimental.pth path/to/photo.jpg
 ```
 
+比较最新的 DamCrack 保守微调权重：
+
+```bash
+python scripts/detect_and_grade.py --classifier models/classifier_damcrack_conservative_experimental.pth path/to/photo.jpg
+```
+
 `results.json` 中的 `crack_detected` 是二分类结论。`grade_status=no_crack` 表示已在第一步停止；`grade_status=graded` 表示已完成分割与分级；`grade_status=ungradable_no_mask` 表示二分类阳性、但分割未得到可测区域，此时不会强行给出等级。等级 0 可以表示已检出的发丝级裂缝，需结合 `crack_detected` 理解。
 
 可以通过 `--class-threshold`、`--min-hits` 和 `--seg-threshold` 控制推理阈值。默认值分别为 0.6、2 个命中窗口和 0.5，与交接实验的设置一致。
@@ -46,6 +52,7 @@ python scripts/detect_and_grade.py --classifier models/classifier_stone_joints_e
 | `models/classifier_original.pth` | ResNet18 二分类 | 默认 |
 | `models/segmenter_original.pth` | U-Net 裂缝分割 | 默认 |
 | `models/classifier_stone_joints_experimental.pth` | 石砌体/砂浆缝负样本微调 | 实验候选，不默认启用 |
+| `models/classifier_damcrack_conservative_experimental.pth` | 加入坝体裂缝正样本的保守微调 | 最新实验候选，不默认启用 |
 
 原交接包记录的分类 patch 测试准确率为 99.03%（1,134 张），分割测试 IoU 为 0.555、Dice 为 0.714；见 `models/*_archived_metrics.json`。跨场景效果低于同源 patch 测试。对交接包的 23 张现场照片，原二分类模型检出 12/14 张人工标注裂缝，同时误报 3/9 张负照片；实验候选检出 13/14，误报仍为 3/9。现场样本量很小，等级预测也依赖二分类和分割两步的正确性。详见 [实验记录](experiments/README.md)。
 
@@ -55,7 +62,7 @@ python scripts/detect_and_grade.py --classifier models/classifier_stone_joints_e
 
 - `crack_detection/`：二分类扫描、U-Net 分割、量化与分级流程。
 - `scripts/`：可直接运行的推理入口。
-- `models/`：两个原模型和一个明确标注的实验候选；见 [模型说明](models/README.md)。
+- `models/`：两个原模型和两个明确标注的实验候选；见 [模型说明](models/README.md)。
 - `experiments/`：石缝和坝体裂缝实验代码、指标与数据来源说明。公开数据需从原始来源取得。
 - `legacy/scripts/`：交接包原始研究脚本，保留训练历史；其中目录假设依赖原交接包，不作为新仓库的运行入口。
 

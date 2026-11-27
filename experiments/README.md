@@ -53,6 +53,8 @@ Two 4090 experiments used the 7,064 DamCrack crops. The first started from the o
 
 Metrics for both DamCrack experiments are in `metrics/`. The conservative run did not improve these checks over the public-joint candidate. The aggressive run lost too many true cracks. Neither is promoted as the default classifier. The 23 field photos have been consulted during development and are only exploratory checks. A separate Gemini 335 dam-site test set is still needed, and DamCrack has no LV0–LV3 grade labels for validating severity assessment.
 
+The conservative checkpoint is archived as `models/classifier_damcrack_conservative_experimental.pth` for comparison. The failed aggressive checkpoint and older ablation weights are not deployment candidates; their metrics and reproduction code remain in this repository.
+
 For Gemini 335 field collection, preserve native RGB, raw 16-bit depth, depth scale, RGB-aligned depth, camera intrinsics/extrinsics, and synchronized timestamps. Record location, standoff distance, view angle, illumination/wetness, and an in-frame scale reference. Label real cracks separately from natural stone seams/construction joints, spalling, and uncertain areas; split evaluation by site and capture session before cropping. The current LV0–LV3 grade is based on RGB segmentation geometry and handoff rules, not a calibrated physical width measurement from depth.
 
 ## Reproduction
