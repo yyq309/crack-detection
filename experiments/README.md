@@ -57,6 +57,8 @@ The conservative checkpoint is archived as `models/classifier_damcrack_conservat
 
 For Gemini 335 field collection, preserve native RGB, raw 16-bit depth, depth scale, RGB-aligned depth, camera intrinsics/extrinsics, and synchronized timestamps. Record location, standoff distance, view angle, illumination/wetness, and an in-frame scale reference. Label real cracks separately from natural stone seams/construction joints, spalling, and uncertain areas; split evaluation by site and capture session before cropping. The current LV0–LV3 grade is based on RGB segmentation geometry and handoff rules, not a calibrated physical width measurement from depth.
 
+`evaluate_labeled_rgb.py` evaluates frozen binary checkpoints on `*_Color.png` images in separate positive and negative directories, saving per-image predictions and source/checkpoint hashes. It never reads `_DepthColor.png` as a substitute for the RGB image. The first local Gemini 335 capture (2026-11-30) contains provisional folder labels requiring manual review; its raw images and provisional metrics remain outside this repository. Keep this capture out of training and threshold selection while it is used for diagnostic evaluation.
+
 ## Reproduction
 
 `pack_inputs.py` expects the original handoff directory and the public dataset archives. It creates an offline training bundle with train/validation/test splits. Place that extracted bundle in `data/` and use a PyTorch environment with CUDA for training. For example:
