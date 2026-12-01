@@ -41,6 +41,18 @@ python scripts/detect_and_grade.py --classifier models/classifier_damcrack_conse
 
 可以通过 `--class-threshold`、`--min-hits` 和 `--seg-threshold` 控制推理阈值。默认值分别为 0.6、2 个命中窗口和 0.5，与交接实验的设置一致。
 
+加入 `--detail-scan` 后，若照片在原扫描下未检出裂缝，程序可再按最长边 1536 像素扫描一次。该选项适合比较细裂缝检出和拼缝误报，使用同样的二分类阈值和窗口数要求。
+
+### 本机标注台
+
+将拍摄的 `编号_Color.png` 放在数据集的 `有裂缝` 和 `无裂缝` 子目录中，编号在两个目录间保持唯一。目录名作为界面提示，最终结论由使用者选择。启动后可在原图上描出裂缝、正常拼缝和存疑线。
+
+```bash
+python tools/gemini_annotator/serve.py --dataset "path/to/capture" --open
+```
+
+浏览器地址为 `http://127.0.0.1:8765/`。标注按数据集目录保存在本机 `tools/gemini_annotator/data/`，也可通过 `--save-path` 指定已有记录或新的保存文件。页面支持继续标注和导出原图像素坐标 JSON。训练脚本及历史实验的输入说明见 [实验记录](experiments/README.md)。
+
 ### 等级与标定
 
 `grade.py` 使用分割掩膜的 95 分位裂缝宽度，并结合范围与形态给出 0–3 级及处置描述。**未提供相机标定时，等级使用工作图像上的像素相对阈值**，不能作为实际毫米宽度或正式工程安全结论。若已知缩放到工作图像后对应的毫米/像素比，可传入 `--mm-per-px`；默认工作图像长边为 480 像素。`--dam-mode` 需要额外确认坝轴方向，可配合 `--dam-axis-deg` 使用。

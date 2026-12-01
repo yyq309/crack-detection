@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>裂缝标注台 · Gemini 335</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <div>
+        <h1>裂缝标注台</h1>
+        <p>Gemini 335 实拍数据</p>
+      </div>
+    </div>
+    <div class="session">
+      <span id="progress" class="session-progress">正在读取标注进度…</span>
+      <span id="save-state" class="save-state" aria-live="polite">本地保存</span>
+    </div>
+    <button id="export" type="button" class="button export-button"><span class="download-icon" aria-hidden="true"></span> 导出标注</button>
+  </header>
+
+  <main class="workspace">
+    <aside class="photo-panel panel" aria-label="照片队列">
+      <div class="panel-heading queue-heading">
+        <div>
+          <h2>照片队列</h2>
+          <p id="dataset-name">正在读取数据集</p>
+        </div>
+        <label class="filter-label">
+          <span class="sr-only">按标注状态筛选</span>
+          <select id="filter">
+            <option value="all">全部</option>
+            <option value="pending">待标注</option>
+            <option value="reviewed">已标注</option>
+          </select>
+        </label>
+      </div>
+      <div id="queue" class="queue"></div>
+    </aside>
+
+    <section class="viewer panel" aria-label="图像标注画布">
+      <header class="viewer-heading">
+        <div class="photo-info">
+          <div class="photo-name-row">
+            <span class="frame-icon" aria-hidden="true"></span>
+            <h2 id="photo-title">正在加载照片…</h2>
+          </div>
+          <p id="label-hint">原图中的表面线条可按类型标记</p>
+        </div>
+        <div class="navigation" aria-label="切换照片">
+          <button id="previous" type="button" class="button">上一张</button>
+          <button id="next" type="button" class="button">下一张</button>
+        </div>
+      </header>
+      <div id="stage" class="stage">
+        <canvas id="canvas" aria-label="拖动光标沿裂缝或拼缝描线；也可在画布中平移和缩放">浏览器不支持画布。</canvas>
+      </div>
+      <div class="viewer-footer">
+        <div class="zoom-tools" aria-label="画布缩放">
+          <button id="zoom-out" type="button" class="button zoom-button" title="缩小" aria-label="缩小">−</button>
+          <output id="zoom-text" aria-live="off">100%</output>
+          <button id="zoom-in" type="button" class="button zoom-button" title="放大" aria-label="放大">+</button>
+          <button id="fit" type="button" class="button fit-button">适应窗口</button>
+        </div>
+        <p class="canvas-tip"><kbd>滚轮</kbd> 缩放 <kbd>空格</kbd> 拖动</p>
+      </div>
+    </section>
+
+    <aside class="tools-panel panel" aria-label="标注工具">
+      <header class="panel-heading tools-heading">
+        <h2>标注工具</h2>
+        <span id="status-text" class="status-pill">待标注</span>
+      </header>
+      <div class="tools-content">
+        <section class="control-section" aria-labelledby="review-heading">
+          <h3 id="review-heading">整张照片判断</h3>
+          <div class="label-options">
+            <button id="label-crack" type="button" class="choice" aria-pressed="false">有裂缝</button>
+            <button id="label-no_crack" type="button" class="choice" aria-pressed="false">无裂缝</button>
+            <button id="label-uncertain" type="button" class="choice" aria-pressed="false">存疑</button>
+          </div>
+          <p class="field-hint">出现板内或路面破裂时选「有裂缝」。只有正常拼缝时选「无裂缝」。</p>
+        </section>
+
+        <section class="control-section" aria-labelledby="draw-heading">
+          <div class="section-heading">
+            <h3 id="draw-heading">描线类型</h3>
+            <span id="mark-count">0 条</span>
+          </div>
+          <div class="draw-options">
+            <button id="tool-crack" type="button" class="tool crack-tool active" aria-pressed="true"><i aria-hidden="true"></i> 裂缝</button>
+            <button id="tool-joint" type="button" class="tool joint-tool" aria-pressed="false"><i aria-hidden="true"></i> 拼缝</button>
+            <button id="tool-uncertain" type="button" class="tool uncertain-tool" aria-pressed="false"><i aria-hidden="true"></i> 存疑线</button>
+            <button id="tool-pan" type="button" class="tool pan-tool" aria-pressed="false"><i aria-hidden="true">✥</i> 平移</button>
+          </div>
+          <p class="field-hint">按住鼠标沿线拖动。不同类型的线分别描，分叉可分几笔。</p>
+          <div class="stroke-width">
+            <label for="width">描线宽度</label>
+            <output id="width-text" for="width">6 px</output>
+            <input id="width" type="range" min="2" max="40" step="1" value="6">
+          </div>
+          <div class="edit-buttons">
+            <button id="undo" type="button" class="button" title="撤销上一笔">撤销上一笔</button>
+            <button id="clear" type="button" class="button">清空描线</button>
+          </div>
+        </section>
+
+        <section class="control-section notes-section">
+          <label for="notes">备注 <span>选填</span></label>
+          <textarea id="notes" rows="3" placeholder="例如：阴影挡住了裂缝末端"></textarea>
+        </section>
+      </div>
+      <footer class="tools-footer">
+        <p id="message" aria-live="polite"></p>
+        <button id="save" type="button" class="button primary">保存并下一张</button>
+      </footer>
+    </aside>
+  </main>
+</body>
+</html>

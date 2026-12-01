@@ -127,7 +127,8 @@ def analyze_photo(photo: Path, classifier: nn.Module, segmenter: UNet, classifie
                            mean=classifier_checkpoint["mean"], std=classifier_checkpoint["std"],
                            patch_size=classifier_checkpoint["img_size"],
                            threshold=args.class_threshold,
-                           min_hits=args.min_hits)
+                           min_hits=args.min_hits,
+                           detail_scan=getattr(args, "detail_scan", False))
     result = {"photo": str(photo.resolve()), "crack_detected": detection["predicted_crack"],
               "detection": detection, "grade_status": "no_crack", "grade": None,
               "measurements": None, "mask_overlay": None}
@@ -159,6 +160,7 @@ def main():
     parser.add_argument("--output", type=Path, default=HERE / "outputs")
     parser.add_argument("--class-threshold", type=float, default=0.6)
     parser.add_argument("--min-hits", type=int, default=2)
+    parser.add_argument("--detail-scan", action="store_true", help="Rescan uncertain RGB decisions at 1536 px")
     parser.add_argument("--seg-threshold", type=float, default=0.5)
     parser.add_argument("--work-long", type=int, default=480)
     parser.add_argument("--mm-per-px", type=float, help="Camera calibration at the working image scale")

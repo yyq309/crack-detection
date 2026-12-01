@@ -8,6 +8,9 @@ from torch import nn
 from torchvision import models, transforms
 
 
+DETAIL_SCAN_GRID = (1536, 96)
+
+
 def create_model(checkpoint: dict) -> nn.Module:
     classes = checkpoint.get("classes")
     if classes != ["crack", "nocrack"]:
@@ -18,16 +21,12 @@ def create_model(checkpoint: dict) -> nn.Module:
     return model
 
 
-@torch.no_grad()
-def scan_photo(model: nn.Module, image: Image.Image, device: torch.device,
-               *, mean: list[float], std: list[float], patch_size: int = 224,
-               scales: tuple[int, ...] = (512, 768, 1024), stride: int = 64,
-               threshold: float = 0.6, min_hits: int = 2) -> dict:
-    """Return the strongest decision from the original multi-scale sliding scan."""
-    model.eval()
+def scan_patches(image: Image.Image, *, mean: list[float], std: list[float],
+                 patch_size: int = 224, scales: tuple[int, ...] = (512, 768, 1024),
+                 stride: int = 64):
+    """Yield normalized patches in the same groups used for photo decisions."""
     normalize = transforms.Normalize(mean, std)
     original_width, original_height = image.size
-    best = None
     for long_side in scales:
         factor = min(1.0, long_side / max(original_width, original_height))
         width = max(1, round(original_width * factor))
@@ -46,6 +45,19 @@ def scan_photo(model: nn.Module, image: Image.Image, device: torch.device,
                 if patch.size != (patch_size, patch_size):
                     patch = patch.resize((patch_size, patch_size))
                 patches.append(normalize(transforms.functional.to_tensor(patch)))
+        yield long_side, patches
+
+
+@torch.no_grad()
+def scan_photo(model: nn.Module, image: Image.Image, device: torch.device,
+               *, mean: list[float], std: list[float], patch_size: int = 224,
+               scales: tuple[int, ...] = (512, 768, 1024), stride: int = 64,
+               threshold: float = 0.6, min_hits: int = 2, detail_scan: bool = False) -> dict:
+    """Scan an RGB photo and optionally check unresolved frames at higher resolution."""
+    model.eval()
+    best = None
+    for long_side, patches in scan_patches(image, mean=mean, std=std, patch_size=patch_size,
+                                           scales=scales, stride=stride):
         probabilities = []
         for start in range(0, len(patches), 128):
             batch = torch.stack(patches[start:start + 128]).to(device)
@@ -59,4 +71,12 @@ def scan_photo(model: nn.Module, image: Image.Image, device: torch.device,
                      "predicted_crack": hits >= min_hits}
         if best is None or (hits, peak) > (best["hits"], best["peak"]):
             best = candidate
+    detail_scale, detail_stride = DETAIL_SCAN_GRID
+    if (detail_scan and not best["predicted_crack"] and detail_scale > max(scales)
+            and max(image.size) > max(scales)):
+        detail = scan_photo(model, image, device, mean=mean, std=std, patch_size=patch_size,
+                            scales=(detail_scale,), stride=detail_stride,
+                            threshold=threshold, min_hits=min_hits)
+        if (detail["hits"], detail["peak"]) > (best["hits"], best["peak"]):
+            return detail
     return best
