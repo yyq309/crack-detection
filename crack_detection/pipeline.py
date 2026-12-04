@@ -19,6 +19,8 @@ from torch import nn
 from .core import create_model, scan_photo
 from .quantify import quantify
 from .grade import grade
+from .ground import load_ground_profile, suppress_non_ground, valid_ground
+from .joint_verifier import JointVerifier
 
 
 HERE = Path(__file__).resolve().parents[1]
@@ -67,11 +69,14 @@ def load_models(classifier_path: Path, segmenter_path: Path, device: torch.devic
     if ck.get("classes") != ["crack", "nocrack"] or ck.get("img_size") != 224:
         raise ValueError("Classifier must use the handoff crack/nocrack 224px checkpoint format")
     classifier = create_model(ck).to(device).eval()
-    seg_ck = torch.load(segmenter_path, map_location="cpu", weights_only=False)
+    return classifier, load_segmenter(segmenter_path, device), ck
+
+
+def load_segmenter(path: Path, device: torch.device):
+    seg_ck = torch.load(path, map_location="cpu", weights_only=False)
     segmenter = UNet().to(device)
     segmenter.load_state_dict(seg_ck["state_dict"])
-    segmenter.eval()
-    return classifier, segmenter, ck
+    return segmenter.eval()
 
 
 def resize_for_grade(image: np.ndarray, long_side: int) -> np.ndarray:
@@ -119,25 +124,58 @@ def output_image(image: np.ndarray, mask: np.ndarray, target: Path):
     Image.fromarray(shown).save(target)
 
 
-def analyze_photo(photo: Path, classifier: nn.Module, segmenter: UNet, classifier_checkpoint: dict,
-                  device: torch.device, args, output: Path) -> dict:
+def analyze_photo(photo: Path, classifier: nn.Module | None, segmenter: UNet, classifier_checkpoint: dict | None,
+                  device: torch.device, args, output: Path, verifier: JointVerifier | None = None) -> dict:
     with Image.open(photo) as stream:
         image = stream.convert("RGB")
-    detection = scan_photo(classifier, image, device,
-                           mean=classifier_checkpoint["mean"], std=classifier_checkpoint["std"],
-                           patch_size=classifier_checkpoint["img_size"],
-                           threshold=args.class_threshold,
-                           min_hits=args.min_hits,
-                           detail_scan=getattr(args, "detail_scan", False))
-    result = {"photo": str(photo.resolve()), "crack_detected": detection["predicted_crack"],
-              "detection": detection, "grade_status": "no_crack", "grade": None,
+    profile = getattr(args, "ground_profile", None)
+    ground = valid_ground(profile, image.size) if profile else None
+    frame_ground_mask = getattr(args, "ground_mask", None)
+    if frame_ground_mask is not None:
+        with Image.open(frame_ground_mask) as source:
+            if source.size != image.size or source.mode not in {"1", "L"}:
+                raise ValueError("Ground mask must be monochrome and match the original RGB dimensions")
+            pixels = np.asarray(source)
+            if source.mode == "L" and np.any((pixels != 0) & (pixels != 255)):
+                raise ValueError("Ground mask must be binary: black excluded, white visible ground")
+            visible_ground = pixels.astype(bool, copy=False)
+        ground = visible_ground if ground is None else ground & visible_ground
+    result = {"photo": str(photo.resolve()), "crack_detected": None,
+              "detection": None, "grade_status": "no_crack", "grade": None,
               "measurements": None, "mask_overlay": None}
+    if ground is not None:
+        result["ground_filter"] = {"profile": profile["name"] if profile else None,
+                                   "frame_mask": frame_ground_mask is not None,
+                                   "visible_ground_fraction": round(float(ground.mean()), 4)}
+        if not ground.any():
+            result["grade_status"] = "ungradable_no_visible_ground"
+            return result
+    support = None
+    rgb = np.asarray(image)
+    if verifier is not None:
+        support, detection = verifier.predict(rgb, ground)
+    else:
+        detection = scan_photo(classifier, image, device,
+                               mean=classifier_checkpoint["mean"], std=classifier_checkpoint["std"],
+                               patch_size=classifier_checkpoint["img_size"],
+                               threshold=args.class_threshold, min_hits=args.min_hits,
+                               detail_scan=getattr(args, "detail_scan", False))
+    result.update(crack_detected=detection["predicted_crack"], detection=detection)
     if not detection["predicted_crack"]:
         return result
-    rgb = np.asarray(image)
     working = resize_for_grade(rgb, args.work_long)
     probability = segment_photo(segmenter, rgb, device, long_side=args.work_long)
     mask = probability >= args.seg_threshold
+    if ground is not None:
+        retained = suppress_non_ground(mask, ground)
+        result["ground_filter"]["excluded_candidate_pixels"] = int(mask.sum() - retained.sum())
+        result["ground_filter"]["retained_candidate_pixels"] = int(retained.sum())
+        if verifier is None and not retained.any():
+            result.update(crack_detected=False, grade_status="no_ground_crack_candidate")
+            return result
+        mask = retained
+    if support is not None:
+        mask = suppress_non_ground(mask, support)
     measurements = quantify(mask, mm_per_px=args.mm_per_px)
     if measurements["area_px"] == 0:
         result["grade_status"] = "ungradable_no_mask"
@@ -157,16 +195,23 @@ def main():
     parser.add_argument("photos", nargs="+", type=Path)
     parser.add_argument("--classifier", type=Path, default=HERE / "models" / "classifier_original.pth")
     parser.add_argument("--segmenter", type=Path, default=HERE / "models" / "segmenter_original.pth")
+    parser.add_argument("--joint-verifier", type=Path, help="Experimental RGB joint-rejection checkpoint")
     parser.add_argument("--output", type=Path, default=HERE / "outputs")
     parser.add_argument("--class-threshold", type=float, default=0.6)
     parser.add_argument("--min-hits", type=int, default=2)
     parser.add_argument("--detail-scan", action="store_true", help="Rescan uncertain RGB decisions at 1536 px")
     parser.add_argument("--seg-threshold", type=float, default=0.5)
     parser.add_argument("--work-long", type=int, default=480)
+    parser.add_argument("--ground-profile", type=Path, help="Calibrated polygon of visible ground in the robot RGB frame")
+    parser.add_argument("--ground-mask", type=Path, help="Single-frame binary RGB-aligned PNG (white is visible ground)")
     parser.add_argument("--mm-per-px", type=float, help="Camera calibration at the working image scale")
     parser.add_argument("--dam-mode", action="store_true")
     parser.add_argument("--dam-axis-deg", type=float, default=0.0)
     args = parser.parse_args()
+    if args.ground_mask and len(args.photos) != 1:
+        parser.error("--ground-mask requires exactly one image so the mask cannot be reused across frames")
+    if args.ground_profile:
+        args.ground_profile = load_ground_profile(args.ground_profile)
     if not 0 < args.class_threshold < 1 or not 0 < args.seg_threshold < 1:
         parser.error("Probability thresholds must be between 0 and 1")
     if args.min_hits < 1 or args.work_long < 224 or (args.mm_per_px is not None and args.mm_per_px <= 0):
@@ -177,14 +222,22 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(min(8, torch.get_num_threads()))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    classifier, segmenter, checkpoint = load_models(args.classifier, args.segmenter, device)
-    results = [analyze_photo(photo, classifier, segmenter, checkpoint, device, args, args.output)
+    verifier = None
+    if args.joint_verifier is not None:
+        verifier = JointVerifier(args.joint_verifier, device)
+        classifier, checkpoint = None, None
+        segmenter = load_segmenter(args.segmenter, device)
+    else:
+        classifier, segmenter, checkpoint = load_models(args.classifier, args.segmenter, device)
+    results = [analyze_photo(photo, classifier, segmenter, checkpoint, device, args, args.output, verifier)
                for photo in args.photos]
     destination = args.output / "results.json"
-    destination.write_text(json.dumps({"classifier": str(args.classifier.resolve()),
+    detector_name = "joint_verifier" if verifier else "classifier"
+    detector_path = args.joint_verifier if verifier else args.classifier
+    destination.write_text(json.dumps({detector_name: str(detector_path.resolve()),
                                        "segmenter": str(args.segmenter.resolve()),
-                                       "calibrated": args.mm_per_px is not None,
-                                       "results": results}, ensure_ascii=False, indent=2),
+                                       "calibrated": args.mm_per_px is not None, "results": results},
+                                      ensure_ascii=False, indent=2),
                            encoding="utf-8")
     for result in results:
         level = result["grade"]["level"] if result["grade"] else None

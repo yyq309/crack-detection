@@ -8,6 +8,9 @@ These checkpoints come from the user's original crack-detection handoff and the 
 | `segmenter_original.pth` | Original U-Net crack segmenter (192 px training patches) | `43690d8c3a8248ef194cbb00d444541e33e24a800c566f98eca31caf38e16979` |
 | `classifier_stone_joints_experimental.pth` | Binary candidate fine-tuned with public masonry/joint negatives; research only | `19a984eb3f9c03f232b17b872bdc6d78a6ff54329432da19ca765d19b7c9c721` |
 | `classifier_damcrack_conservative_experimental.pth` | Latest binary research candidate: public-joint checkpoint further fine-tuned with DamCrack crack crops; not the default | `fde27b63ca94e8558b13824996038080333e95c986dfeec5e0ad39eb68be74c9` |
+| `robot_component_verifier_full.pth` | B2-W RGB crack proposal generator and learned joint rejection, enabled with `--joint-verifier` | `7106a857aca2e727aed3bad091d541fb0f6f701e821c2af65d5ee8be680f0968` |
+
+The B2-W checkpoint stores the two trained heads and reuses the frozen backbone from the adjacent `classifier_original.pth`. The loader verifies the original checkpoint checksum before reading its backbone. The segmentation and grading pipeline also uses `segmenter_original.pth`.
 
 The experimental classifier reduced false positives on the public Chambord mortar-joint set from 34/92 to 0/92 but did **not** reduce false positives on the 9 negative field photos (3/9 for both classifiers). It is not the default model. See `experiments/README.md` for the full tradeoff.
 
